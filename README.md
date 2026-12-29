@@ -25,6 +25,7 @@
 Follow the guide in the [Installation Guide](./docs/README.md).
 
 ## ✨ Features
+- 🎙️ **[Voice-over translation (VoT)](./docs/VoT.md)**: Open VoT in the player to translate videos into Russian, English or Kazakh. Automatic translation is off by default. Starting a translation sends the video URL, duration and language settings to Yandex via `vot-worker.vtrans.eu.cc`.
 - 📺 **Picture-in-Picture Mode**
 - 🛑 **Ad Blocker**: Enjoy your favourite streaming website without interruptions from ads.
 - ❗ **SponsorBlock Support**: Automatically skip sponsored segments in videos.
