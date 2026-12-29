@@ -1,10 +1,10 @@
+import { configRead } from '../config.js';
 import { availableLangs, availableTTS } from '@vot.js/shared/consts';
 
-export const labels = {
-    auto: 'Авто', en: 'Английский', ru: 'Русский', kk: 'Казахский', de: 'Немецкий',
-    fr: 'Французский', es: 'Испанский', it: 'Итальянский', zh: 'Китайский',
-    ko: 'Корейский', ar: 'Арабский', ja: 'Японский'
-};
+export function votEnabled() {
+    return configRead('enablePatchingVideoPlayer') && configRead('enableVoTButton');
+}
+
 export const languages = { language: availableLangs, target: availableTTS };
 export const settings = {
     language: 'auto', target: 'ru', background: 20, voice: 100,

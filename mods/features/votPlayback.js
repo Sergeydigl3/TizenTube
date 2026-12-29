@@ -1,5 +1,7 @@
+import { t } from 'i18next';
 import { translate } from './votClient.js';
-import { settings } from './votSettings.js';
+import { configChangeEmitter } from '../config.js';
+import { settings, votEnabled } from './votSettings.js';
 
 let session, attempted, notice, timer;
 let currentId, status = '';
@@ -44,14 +46,14 @@ function update(text, done, quiet) {
 }
 
 export function start(info = playerData()) {
-    if (session) return;
-    if (!info) return update('Откройте видео без прямого эфира');
+    if (!votEnabled() || session) return;
+    if (!info) return update(t('vot.videoRequired'));
     const { video, id } = info;
     attempted = true;
-    if (settings.language === settings.target) return update('Выберите два разных языка');
-    if (!window.crypto?.subtle || typeof Audio !== 'function') return update('Браузер не поддерживает VoT');
+    if (settings.language === settings.target) return update(t('vot.sameLanguage'));
+    if (!window.crypto?.subtle || typeof Audio !== 'function') return update(t('vot.unsupported'));
     session = translate(video, id, settings, update);
-    update('Запрашиваем перевод…');
+    update(t('vot.requesting'));
 }
 
 export function resetStatus() {
@@ -81,7 +83,7 @@ function check() {
     const source = String(track?.languageCode || track?.id || info.data.language || '').split(/[.-]/)[0];
     if (source === settings.target || settings.language === settings.target) {
         attempted = true;
-        status = 'Язык видео совпадает с языком перевода';
+        status = t('vot.skipped');
         render?.();
         return;
     }
@@ -91,8 +93,17 @@ function check() {
 export function configureAuto() {
     clearInterval(monitor);
     candidate = null;
-    if (settings.autoTranslate) monitor = setInterval(check, 650);
+    if (votEnabled() && settings.autoTranslate) monitor = setInterval(check, 650);
 }
+configChangeEmitter.addEventListener('configChange', ({ detail: { key } }) => {
+    if (key !== 'enableVoTButton' && key !== 'enablePatchingVideoPlayer') return;
+    configureAuto();
+    if (!votEnabled()) {
+        resetStatus();
+        notice?.remove();
+        render?.();
+    }
+});
 configureAuto();
 
 export function prepareMenu() {

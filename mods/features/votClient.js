@@ -1,3 +1,4 @@
+import { t } from 'i18next';
 import 'core-js/stable/global-this.js';
 import 'core-js/stable/promise/finally.js';
 import 'core-js/stable/string/pad-start.js';
@@ -85,7 +86,7 @@ export function translate(video, id, settings, update) {
         if (position < 0 || !playing || video.seeking || video.ended) audio.pause();
         else if (audio.paused && !audio.ended) {
             audio.play()?.catch(error => {
-                if (error.name !== 'AbortError') stop('Не удалось запустить озвучку');
+                if (error.name !== 'AbortError') stop(t('vot.playFailed'));
             });
         }
     }
@@ -93,7 +94,7 @@ export function translate(video, id, settings, update) {
     async function request() {
         if (!active) return;
         try {
-            deadline = setTimeout(() => stop('Нет ответа от сервиса перевода'), 30000);
+            deadline = setTimeout(() => stop(t('vot.noResponse')), 30000);
             const result = await client.translateVideo({
                 videoData: { videoId: id, url: 'https://www.youtube.com/watch?v=' + id, duration: Math.ceil(video.duration) },
                 requestLang: settings.language,
@@ -105,18 +106,18 @@ export function translate(video, id, settings, update) {
             if (!active) return;
             if (current() !== id) return stop();
             // AUDIO_REQUESTED requires uploading source audio, unsupported on TV.
-            if (result.status === VideoTranslationStatus.AUDIO_REQUESTED) return stop('Сервису нужна исходная дорожка. Попробуйте другую пару языков');
+            if (result.status === VideoTranslationStatus.AUDIO_REQUESTED) return stop(t('vot.needsAudio'));
             if (!result.translated) {
                 const seconds = result.remainingTime;
-                update(seconds > 0 ? 'Осталось около ' + seconds + ' с' : 'Готовим перевод…', false, true);
+                update(seconds > 0 ? t('vot.remaining', { seconds }) : t('vot.preparing'), false, true);
                 retry = setTimeout(request, Math.min(30, Math.max(5, seconds || 5)) * 1000);
                 return;
             }
             if (!/^https:\/\//.test(result.url)) throw Error('Missing audio URL');
-            update('Загружаем озвучку…');
+            update(t('vot.loading'));
             clearTimeout(timeout);
-            timeout = setTimeout(() => stop('Озвучка не загрузилась'), 30000);
-            audio.onerror = () => stop('Ошибка загрузки озвучки');
+            timeout = setTimeout(() => stop(t('vot.loadTimeout')), 30000);
+            audio.onerror = () => stop(t('vot.loadError'));
             audio.oncanplay = () => {
                 audio.oncanplay = null;
                 clearTimeout(timeout);
@@ -124,8 +125,8 @@ export function translate(video, id, settings, update) {
                 ready = true;
                 events.forEach(name => video.addEventListener(name, sync));
                 playing = !video.paused && video.readyState >= 3;
-                update(useLivelyVoice ? 'Включена живая озвучка' :
-                    wantsLively ? 'Живая недоступна · включена обычная' : 'Перевод включён');
+                update(useLivelyVoice ? t('vot.livelyActive') :
+                    wantsLively ? t('vot.fallback') : t('vot.ready'));
                 mix(true);
                 resume();
             };
@@ -138,15 +139,15 @@ export function translate(video, id, settings, update) {
             if (useLivelyVoice && (error.data?.status === VideoTranslationStatus.SESSION_REQUIRED ||
                 /обычная озвучка|auth required/i.test(error.data?.message || error.message))) {
                 useLivelyVoice = false;
-                update('Живая недоступна · запрашиваем обычную');
+                update(t('vot.retryStandard'));
                 return request();
             }
-            stop('Перевод недоступен. Попробуйте ещё раз');
+            stop(t('vot.unavailable'));
         }
     }
     video.addEventListener('ended', finish);
     video.addEventListener('emptied', finish);
-    timeout = setTimeout(() => stop('Время ожидания истекло'), 900000);
+    timeout = setTimeout(() => stop(t('vot.timeout')), 900000);
     Promise.resolve().then(request);
     return { stop, mix };
 }

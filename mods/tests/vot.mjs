@@ -1,4 +1,4 @@
-import { VideoTranslationRequest, VideoTranslationResponse } from '@vot.js/shared/protos';
+import { VideoTranslationRequest, VideoTranslationResponse, YandexSessionResponse } from '@vot.js/shared/protos';
 import { chromium } from 'playwright-core';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,20 +6,30 @@ import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 
-// Local silent video, real VoT request for the public clip "Me at the zoo".
+// Only request real voice-overs for the public clip "Me at the zoo" when opted in.
+const live = process.env.VOT_LIVE === '1';
 const dir = mkdtempSync(join(tmpdir(), 'vot-'));
 const file = join(dir, 'video.webm');
-let body;
+let body, audio;
 try {
     execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i',
         'color=black:s=128x72:d=19', '-c:v', 'libvpx', file]);
     body = readFileSync(file);
+    if (!live) {
+        const wav = join(dir, 'voice.wav');
+        execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i',
+            'anullsrc=r=8000:cl=mono', '-t', '19', wav]);
+        audio = readFileSync(wav);
+    }
 } finally {
     rmSync(dir, { recursive: true });
 }
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
 try {
-    const page = await browser.newPage();
+    const locale = process.env.VOT_TEST_LOCALE === 'ru' ? 'ru' : 'en';
+    const resources = JSON.parse(readFileSync(new URL('../translations/resources/' + locale + '.json', import.meta.url)));
+    const strings = resources.vot;
+    const page = await browser.newPage({ locale });
     page.setDefaultTimeout(15000);
     const errors = [];
     const requests = [];
@@ -34,6 +44,31 @@ try {
         contentType: 'text/html', body: '<video></video>'
     }));
     await page.route('**/video.webm', route => route.fulfill({ body, contentType: 'video/webm' }));
+    const sessionFixture = route => route.fulfill({
+        contentType: 'application/x-protobuf',
+        body: Buffer.from(YandexSessionResponse.encode({ secretKey: 'fixture', expires: 3600 }).finish())
+    });
+    if (!live) {
+        const url = 'https://www.youtube.com/fixture.wav';
+        await page.route(url, route => {
+            const start = Number(route.request().headers().range?.match(/bytes=(\d+)-/)?.[1] || 0);
+            return route.fulfill({
+                status: 206, contentType: 'audio/wav', body: audio.subarray(start),
+                headers: { 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${audio.length - 1}/${audio.length}` }
+            });
+        });
+        await page.route('**/session/create', sessionFixture);
+        await page.route('**/video-translation/translate', async route => {
+            // Keep the pending state observable before automatic resume.
+            await new Promise(resolve => setTimeout(resolve, 150));
+            await route.fulfill({
+                contentType: 'application/x-protobuf',
+                body: Buffer.from(VideoTranslationResponse.encode(VideoTranslationResponse.fromPartial({
+                    status: 1, url
+                })).finish())
+            });
+        });
+    }
     await page.goto('https://www.youtube.com/tv');
     await page.evaluate(() => {
         localStorage['ytaf-configuration'] = '{}';
@@ -42,7 +77,13 @@ try {
         });
         window._yttv = {
             services: { mappings: {}, get() { return {}; } },
-            commands: { instance: { resolveCommand() {} } },
+            commands: { instance: { resolveCommand(command) {
+                if (command.openPopupAction?.popupType === 'MODAL') {
+                    const overlay = command.openPopupAction.popup.overlaySectionRenderer.overlay;
+                    window.menuItems = overlay.overlayTwoPanelRenderer.actionPanel.overlayPanelRenderer
+                        .content.overlayPanelItemListRenderer.items.map(item => item.compactLinkRenderer);
+                }
+            } } },
             Actions: function Actions() {
                 this.kind = 'TRANSPORT_CONTROLS_BUTTON_TYPE_FEATURED_ACTION';
                 this.props = { data: { engagementActions: [] } };
@@ -60,20 +101,37 @@ try {
     });
     await page.addScriptTag({ path: '../dist/userScript.js' });
     await page.waitForFunction(() => _yttv.commands.instance.resolveCommand.toString().includes('setClientSettingEndpoint'));
-    await page.evaluate(async () => {
+    await page.evaluate(async player => {
         video.volume = .8;
         video.src = URL.createObjectURL(await (await fetch('/video.webm')).blob());
         await video.play();
-        const actions = new _yttv.Actions();
+        window.actions = new _yttv.Actions();
+        window.toggleVot = enabled => {
+            const dispatch = cmd => _yttv.commands.instance.resolveCommand(cmd);
+            const select = title => dispatch(window.menuItems.find(item => item.title.simpleText === title).serviceEndpoint);
+            dispatch({ customAction: { action: 'TT_SETTINGS_SHOW' } });
+            select(player.title);
+            select(player.options.patching.title);
+            select(player.options.patching.options.showVoTBtn);
+            if (JSON.parse(localStorage['ytaf-configuration']).enableVoTButton !== enabled) {
+                throw Error('The player setting was not persisted');
+            }
+        };
+        if (actions.render().some(x => x.type.endsWith('_VOT'))) throw Error('VoT must be opt-in');
+        _yttv.commands.instance.resolveCommand({ customAction: { action: 'TT_VOT_SHOW' } });
+        if (document.querySelector('#tt-vot')) throw Error('Disabled VoT command opened the dialog');
+        toggleVot(true);
         actions.render();
         const buttons = actions.render().filter(x => x.type.endsWith('_VOT'));
         if (buttons.length !== 1) throw Error('Expected one VoT button');
         window.openMenu = () => _yttv.commands.instance.resolveCommand(buttons[0].button.buttonRenderer.command);
         openMenu();
-    });
+    }, resources.settings.options.videoPlayer);
     const press = key => page.keyboard.press(key);
     const dialog = page.locator('#tt-vot');
     await dialog.waitFor();
+    assert.equal(await dialog.locator('h2').innerText(), strings.title);
+    assert.equal(requests.length, 0);
     await press('Enter');
     await page.waitForFunction(() => window.track && !track.paused);
     const row = name => dialog.locator('[data-row="' + name + '"]');
@@ -81,7 +139,7 @@ try {
     assert.equal(requests[0].responseLanguage, 'ru');
     assert.equal(requests[0].useLivelyVoice, false);
     await row('lively').click();
-    await page.waitForFunction(() => !track.paused && document.querySelector('#tt-vot [role=status]').textContent.includes('живая'));
+    await page.waitForFunction(text => !track.paused && document.querySelector('#tt-vot [role=status]').textContent === text, strings.livelyActive);
     assert.equal(requests.at(-1).useLivelyVoice, true);
     await press('ArrowDown');
     await press('ArrowRight');
@@ -94,24 +152,34 @@ try {
     await page.waitForFunction(() => track.playbackRate === 1.5);
     await page.evaluate(() => video.play());
     await page.waitForFunction(() => !track.paused);
+    await page.evaluate(() => toggleVot(false));
+    await page.waitForFunction(() => track.paused && video.volume === .8);
+    assert.equal(await page.evaluate(() => actions.render().some(x => x.type.endsWith('_VOT'))), false);
+    await page.evaluate(() => {
+        toggleVot(true);
+        openMenu();
+    });
+    await row('start').click();
+    await page.waitForFunction(() => !track.paused);
+    await press('Escape');
     await page.evaluate(() => window.id = 'other');
     await page.waitForFunction(() => track.paused && video.volume === .8);
     await page.evaluate(() => openMenu());
     await press('Enter');
     await press('Enter');
-    assert.equal(await dialog.locator('button').first().innerText(), 'Перевести на русский');
+    assert.equal(await dialog.locator('button').first().innerText(), strings.start.ru);
     await row('target').click();
     await row('en').click();
     assert.equal(await row('lively').count(), 0);
-    assert.equal(await row('start').innerText(), 'Перевести на английский');
+    assert.equal(await row('start').innerText(), strings.start.en);
     await row('target').click();
     await row('kk').click();
-    assert.equal(await row('start').innerText(), 'Перевести на казахский');
+    assert.equal(await row('start').innerText(), strings.start.kk);
     await row('target').click();
     await row('ru').click();
-    assert.match(await row('lively').innerText(), /Живая/);
+    assert.ok((await row('lively').innerText()).includes(strings.lively));
     await row('more').click();
-    assert.match(await row('autoTranslate').innerText(), /Выкл/);
+    assert.ok((await row('autoTranslate').innerText()).includes(strings.off));
     await row('autoTranslate').click();
     await row('pause').click();
     await press('Escape');
@@ -133,7 +201,8 @@ try {
     assert.equal(requests.length, count + 1, 'manual stop should suppress auto-restart');
     assert.equal(await page.evaluate(() => video.volume), .8);
 
-    // Check an unsupported direction without sending another video to the provider.
+    // Check unsupported directions without contacting the provider.
+    if (live) await page.route('**/session/create', sessionFixture);
     await page.route('**/video-translation/translate', route => route.fulfill({
         contentType: 'application/x-protobuf',
         body: Buffer.from(VideoTranslationResponse.encode(VideoTranslationResponse.fromPartial({
@@ -143,14 +212,14 @@ try {
     await row('target').click();
     await row('en').click();
     await row('start').click();
-    await page.waitForFunction(() => document.querySelector('#tt-vot [role=status]').textContent.includes('исходная дорожка'));
+    await page.waitForFunction(text => document.querySelector('#tt-vot [role=status]').textContent === text, strings.needsAudio);
     await page.waitForFunction(() => !video.paused);
     assert.equal(requests.at(-1).responseLanguage, 'en');
     assert.equal(requests.at(-1).useLivelyVoice, false);
     await row('target').click();
     await row('kk').click();
     await row('start').click();
-    await page.waitForFunction(() => document.querySelector('#tt-vot [role=status]').textContent.includes('исходная дорожка'));
+    await page.waitForFunction(text => document.querySelector('#tt-vot [role=status]').textContent === text, strings.needsAudio);
     assert.equal(requests.at(-1).responseLanguage, 'kk');
     assert.equal(requests.at(-1).useLivelyVoice, false);
     await row('more').click();
@@ -159,7 +228,7 @@ try {
     await press('ArrowDown');
     await press('ArrowDown');
     await press('ArrowRight');
-    assert.match(await row('offset').innerText(), /100 мс/);
+    assert.ok((await row('offset').innerText()).includes('100 ' + strings.ms));
     await press('Enter');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage['tt-vot']).offset), 0);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage['tt-vot']).autoTranslate), false);

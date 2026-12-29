@@ -1,5 +1,6 @@
+import { t } from 'i18next';
 import * as playback from '../features/votPlayback.js';
-import { labels, languages, settings, save } from '../features/votSettings.js';
+import { languages, settings, save, votEnabled } from '../features/votSettings.js';
 import styles from './vot.css';
 
 const held = new Set();
@@ -12,36 +13,20 @@ window.addEventListener('keyup', event => {
 
 const main = ['start', 'language', 'target', 'lively', 'background', 'voice', 'more', 'close'];
 const advanced = ['autoTranslate', 'pause', 'notify', 'offset', 'back'];
-const titles = {
-    language: 'Язык видео', target: 'Язык перевода', lively: 'Тип озвучки',
-    background: 'Оригинал', voice: 'Громкость озвучки', more: 'Дополнительные настройки',
-    close: 'Закрыть', back: 'Назад', autoTranslate: 'Автоперевод',
-    pause: 'Пауза до готовности', notify: 'Уведомления', offset: 'Задержка голоса'
-};
-const privacy = 'Ссылка на видео передаётся Яндексу через vot-worker.vtrans.eu.cc при запуске перевода.';
-const hints = {
-    autoTranslate: 'При включении ссылки на просматриваемые видео автоматически передаются Яндексу через vot-worker.vtrans.eu.cc.',
-    pause: 'Возобновить просмотр, когда перевод готов. Если вы сами поставили видео на паузу, оно останется на паузе.',
-    notify: 'Показывать состояние перевода поверх видео, когда меню закрыто.',
-    offset: 'Влево — голос раньше, вправо — позже. Шаг 100 мс. Нажмите ОК для сброса.',
-    language: 'Нажмите ОК для выбора из списка. «Авто» доверяет определение языка сервису.',
-    target: 'Нажмите ОК для выбора языка. Доступность перевода зависит от ролика и пары языков.',
-    lively: 'Живая озвучка доступна для русского языка. Если сервис её не поддерживает, включится обычная.',
-    more: 'Автоперевод, пауза до готовности, уведомления и синхронизация голоса.'
-};
+const label = code => t('vot.languages.' + code);
 
 function value(name) {
-    if (languages[name]) return labels[settings[name]];
-    if (name === 'lively') return settings.lively ? 'Живая' : 'Обычная';
-    if (name === 'offset') return (settings.offset > 0 ? '+' : '') + settings.offset + ' мс';
+    if (languages[name]) return label(settings[name]);
+    if (name === 'lively') return settings.lively ? t('vot.lively') : t('vot.standard');
+    if (name === 'offset') return (settings.offset > 0 ? '+' : '') + settings.offset + ' ' + t('vot.ms');
     if (name === 'voice' || name === 'background') return settings[name] + '%';
     if (name === 'more') return '›';
-    if (typeof settings[name] === 'boolean') return settings[name] ? 'Вкл' : 'Выкл';
+    if (typeof settings[name] === 'boolean') return settings[name] ? t('vot.on') : t('vot.off');
     return '';
 }
 
 export function openVot() {
-    if (document.getElementById('tt-vot')) return;
+    if (!votEnabled() || document.getElementById('tt-vot')) return;
     playback.prepareMenu();
     const previous = document.activeElement;
     const overlay = document.createElement('div');
@@ -61,19 +46,19 @@ export function openVot() {
     let rows;
 
     function refresh() {
+        if (!votEnabled()) return close();
         const picker = languages[screen];
-        const target = labels[settings.target].toLowerCase();
-        overlay.querySelector('small').textContent = 'VoT   /   ' + (settings.autoTranslate ? 'АВТОПЕРЕВОД ВКЛЮЧЁН' : 'ПЕРЕВОД ВИДЕО');
-        overlay.querySelector('h2').textContent = screen === 'main' ? 'Голосовой перевод' : titles[screen];
+        overlay.querySelector('small').textContent = 'VoT   /   ' + (settings.autoTranslate ? t('vot.automatic') : t('vot.manual'));
+        overlay.querySelector('h2').textContent = screen === 'main' ? t('vot.title') : t('vot.rows.' + screen);
         overlay.querySelector('[role=status]').textContent = playback.message() ||
-            (picker ? 'Выберите язык и нажмите ОК' : labels[settings.language] + ' → ' + labels[settings.target]);
+            (picker ? t('vot.pick') : label(settings.language) + ' → ' + label(settings.target));
         const selected = rows[index];
-        overlay.querySelector('footer').textContent = picker ? 'ОК — выбрать · Назад — отменить' : hints[selected] || privacy;
+        overlay.querySelector('footer').textContent = picker ? t('vot.pickerHelp') : t(['vot.hints.' + selected, 'vot.privacy']);
         rows.forEach((name, i) => {
             const button = list.children[i];
             const title = name === 'start'
-                ? playback.active() ? 'Остановить перевод' : 'Перевести на ' + target
-                : picker ? labels[name] : titles[name];
+                ? playback.active() ? t('vot.stop') : t('vot.start.' + settings.target)
+                : picker ? label(name) : t('vot.rows.' + name);
             button.firstChild.textContent = title;
             const detail = picker ? (name === settings[screen] ? '✓' : '') : value(name);
             button.lastChild.textContent = detail && !picker && name !== 'more' ? '‹  ' + detail + '  ›' : detail;

@@ -1,33 +1,36 @@
-# Голосовой перевод VoT
+# Voice-over translation (VoT)
 
-В панели действий плеера выберите **VoT**. Если кнопки нет, проверьте, включена ли модификация плеера TizenTube. Стрелки вверх и вниз выбирают строку. Нажмите ОК на языке, чтобы открыть список, и ещё раз для подтверждения. «Назад» возвращает на предыдущий экран, затем закрывает окно без остановки озвучки.
+VoT adds a translated audio track to on-demand YouTube videos. It is off by default.
 
-- **Язык видео** — автоопределение или один из десяти языков. Для старых профилей сохраняется выбранный ранее язык.
-- **Язык перевода** — русский, английский или казахский. Возможности конкретного ролика зависят от сервиса.
-- **Тип озвучки** — обычная или живая для русского. Если сервис требует авторизацию для живой озвучки или предлагает обычную, VoT пробует обычную. Для других языков запоминается предыдущий выбор русского голоса. Смена языка или голоса во время перевода запускает новый запрос.
-- **Оригинал и громкость озвучки** — стрелки влево и вправо, шаг 10%. Начальные значения 20% и 100%.
+## Enable the player button
 
-## Дополнительные настройки
+1. Open **TizenTube Settings → Video Player Settings → Patch Video Player UI**.
+2. Turn on **Enable Video Player UI Patching** and **Show Voice-over Translation (VoT) Button**.
+3. Open a video, show the player controls and select **VoT**. If the controls were already open, reopen them. Restart the app if you just enabled UI patching.
+4. Choose the video and translation languages, then select **Translate**. Press **Back** to close the dialog without stopping the voice-over.
 
-**Автоперевод** по умолчанию выключен. При включении VoT запускается для воспроизводимого видео на странице просмотра. Превью в каталоге, реклама, прямые эфиры и ролики с известным совпадением языка оригинала и перевода пропускаются. Ручная остановка блокирует повторный автозапуск на этом ролике до смены видео. Кнопка запуска остаётся доступной.
+Turning off the VoT button also stops the current translation and prevents automatic requests. Your preferences remain on this device.
 
-**Пауза до готовности** приостанавливает видео, пока сервис готовит озвучку. Если пользователь поставил видео на паузу перед запросом, оно останется на паузе. **Уведомления** показывают состояние перевода при закрытом меню. **Задержка голоса** меняется от −3 до +3 секунд с шагом 100 мс. Положительные значения задерживают голос, отрицательные сдвигают раньше. ОК сбрасывает задержку.
+## Controls
 
-При каждом запуске, включая автоматический, @vot.js/core отправляет ссылку YouTube, длительность и языки в сервис перевода Яндекса через vot-worker.vtrans.eu.cc. Для работы нужны интернет, Web Crypto и одновременное воспроизведение видео и HTML Audio. Если для перевода сервис требует загрузки исходной дорожки, телевизионный клиент сообщает об этом и прекращает ожидание.
+Use Up and Down to move between rows. Press OK on a language to open the list. Use Left and Right to adjust the two volumes independently.
 
-## Сравнение с оригиналом
+- **Video language** defaults to automatic detection. You can also choose one of ten source languages.
+- **Translate to** offers Russian, English and Kazakh. Availability varies by video and language pair.
+- **Voice type** offers standard and lively voices for Russian. VoT retries with a standard voice if the service reports that the lively voice is unavailable or requires authentication. Changing language or voice during playback requests a new translation.
+- **More settings** includes automatic translation, pause until ready, status notifications and voice delay. Adjust delay by 100 ms per step, up to three seconds in either direction. Press OK to reset it.
 
-Проверены [настройки оригинального VoT](https://github.com/ilyhalight/voice-over-translation/blob/0e708e8/src/types/storage.ts) и [обработка перевода](https://github.com/ilyhalight/voice-over-translation/blob/0e708e8/src/core/translationHandler.ts). Языки берутся из тех же списков availableLangs и availableTTS пакета @vot.js/shared.
+Automatic translation is off by default. When enabled it starts on the watch screen during playback. Manually stopping it prevents an automatic restart on the same video. VoT skips previews, live streams and videos known to match the target language.
 
-В TizenTube перенесены управление переводом, языки, выбор голоса, автозапуск, пауза, громкости и уведомления. Отдельные возможности расширения остались за рамками этой версии — умное приглушение по речи, усилитель, пропорциональная синхронизация громкостей, произвольные языковые исключения, субтитры VoT и их экспорт, загрузка дорожек, перевод трансляций, горячие клавиши и быстрые действия, внешний вид кнопки, учётная запись Яндекса, настройка прокси и провайдеров текста. Штатные субтитры и функции TizenTube доступны отдельно.
+## Privacy and requirements
 
-## Запуск в Chromium
+Starting translation sends the YouTube video URL, duration and language settings to Yandex through `vot-worker.vtrans.eu.cc`. Enabling automatic translation does this for each eligible video. VoT does not upload source audio, so videos that require an audio upload cannot be translated.
 
-В каталоге mods выполните `npm run dev`. Повторный запуск использует отдельный профиль tizentube-vot в каталоге данных пользователя. Если окно уже открыто, после сборки нажмите F5, чтобы загрузить новый скрипт.
+Playback requires internet access, Web Crypto and support for simultaneous HTML video and audio playback. The client uses [vot.js](https://github.com/FOSWLY/vot.js) and follows the language and voice options of [Voice Over Translation](https://github.com/ilyhalight/voice-over-translation).
 
-## Сборка
+## Development
 
-Из корня проекта выполните
+From the repository root, build the player before the Standalone service. The service embeds the local player script at build time. Rebuild both after changing the player.
 
 ```sh
 (cd mods && npm ci && npm run build)
@@ -35,8 +38,6 @@
 (cd standalone/service && npm install && npm run build)
 ```
 
-Standalone включает локальную сборку dist/userScript.js. После изменений в mods пересоберите и standalone/service. Для установки WGT на телевизор подпишите пакет подходящим сертификатом Tizen. Пример упаковки есть в .github/workflows/build-release.yaml.
+Run `npm run dev` in `mods` to open YouTube TV in Chromium with a separate persistent profile. Set `CHROMIUM` if your browser executable is not at `/usr/bin/chromium`.
 
-## Проверка
-
-В каталоге mods запустите `npm test`. Требуются FFmpeg, Chromium (путь можно задать переменной CHROMIUM) и сеть. Тест использует имитацию панели YouTube TV, локальный видеоряд без звука и настоящий запрос VoT для публичного ролика Me at the zoo. Проверяются кнопка, окно, регулировка громкости, закрытие, пауза, перемотка, скорость, возобновление, смена видео и отмена запроса. Проверяются оба режима русского голоса, автоперевод, ручная остановка, задержка и выбор целевого языка. Для проверки обработки недоступной пары английского и казахского направлений тест подменяет ответ сервиса.
+Run `npm test` in `mods` with FFmpeg and Chromium. The test drives TizenTube settings and playback against a mock TV action panel, silent media and simulated service responses. Use `VOT_TEST_LOCALE=ru` to check the Russian UI instead of English. Set `VOT_LIVE=1` to request real Russian voice-overs for the public clip *Me at the zoo*. The unsupported language cases always use simulated responses.

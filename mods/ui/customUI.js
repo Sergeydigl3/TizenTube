@@ -2,6 +2,7 @@
 
 import { extractAssignedFunctions } from "../utils/ASTParser.js";
 import { configRead } from "../config.js";
+import { votEnabled } from '../features/votSettings.js';
 import { ButtonRenderer } from "./ytUI.js";
 import { t } from 'i18next';
 
@@ -101,9 +102,10 @@ function applyPatches() {
         {
             const origEngagementActionButton = inst[engagementActionButton];
             inst[engagementActionButton] = function () {
-                const res = origEngagementActionButton.apply(this, arguments);
+                // YouTube may reuse its action array across renders and settings changes.
+                const res = origEngagementActionButton.apply(this, arguments).slice();
                 const type = 'TRANSPORT_CONTROLS_BUTTON_TYPE_VOT';
-                if (!res.some(item => item.type === type)) {
+                if (votEnabled() && !res.some(item => item.type === type)) {
                     res.push({ type, button: { buttonRenderer: ButtonRenderer(false, 'VoT', 'TRANSLATE', {
                         customAction: { action: 'TT_VOT_SHOW' }
                     }) } });
