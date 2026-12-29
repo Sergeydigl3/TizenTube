@@ -39,6 +39,7 @@ def package(arch, folder, url):
     with ZipFile(source) as src, ZipFile(folder / f'{arch}-unsigned.apk', 'w') as dst:
         if not {lib, manifest, resources}.issubset(src.namelist()):
             raise ValueError('Unexpected APK layout')
+        assert "classes4.dex" not in src.namelist()
         for entry in src.infolist():
             name = entry.filename
             data = src.read(entry)
@@ -49,9 +50,12 @@ def package(arch, folder, url):
                 data = replace(data, PACKAGE.encode('utf-16le'), FORK.encode('utf-16le'),
                                2 if name == manifest else 1)
                 if name == manifest:
+                    data = replace(data, "dev.cobalt.app.CobaltApplication".encode("utf-16le"),
+                                   "dev.cobalt.app.VoTApplicationApp".encode("utf-16le"), 1)
                     data = replace(data, 'TizenTube'.encode('utf-16le'), 'Tizen VoT'.encode('utf-16le'), 1)
             entry.extra = b''
             dst.writestr(entry, data)
+        dst.write(folder / "classes.dex", "classes4.dex", compress_type=8)
 
 
 if __name__ == '__main__':

@@ -70,10 +70,15 @@ jobs:
         run: |
           mkdir -p input
           gh release download v2.0.3 -R reisxd/TizenTubeCobalt -D input -p cobalt-arm.apk -p cobalt-arm64.apk
-          python3 android/package.py "$REVISION" input
           if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
           fi
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35"
+          fi
+          bash android/build.sh input
+          python3 android/package.py "$REVISION" input
       - name: Align, sign and verify both ABIs
         env:
           VOT_ANDROID_KEYSTORE: ${{ secrets.VOT_ANDROID_KEYSTORE }}
