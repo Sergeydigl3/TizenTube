@@ -64,6 +64,7 @@ export function openVot() {
         overlay.querySelector('footer').textContent = picker ? t('vot.pickerHelp') : t(['vot.hints.' + selected, 'vot.privacy']);
         rows.forEach((name, i) => {
             const button = list.children[i];
+            button.classList.toggle("vot-selected", i === index);
             const title = name === 'start'
                 ? playback.active() ? t('vot.stop') : t('vot.start.' + settings.target)
                 : picker ? label(name) : t('vot.rows.' + name);

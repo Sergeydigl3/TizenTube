@@ -28,7 +28,6 @@ function applyPatches() {
         console.warn('TizenTube: cannot parse player controls', error);
         return;
     }
-    console.warn('TT controls: candidates', methods.length, name, functions.length, typeof origMethod.prototype?.template, configRead('enablePatchingVideoPlayer'));
 
 
     function YtlrPlayerActionsContainer() {
@@ -115,7 +114,6 @@ function applyPatches() {
 
         const engagementActionButton = functions.find(func => func.rhs.includes('props.data.engagementActions'))?.left.split('.')[1];
 
-        console.warn('TT controls: selectors', settingActionGroup, engagementActionButton);
         if (!engagementActionButton) return inst;
         {
             const origEngagementActionButton = inst[engagementActionButton];
@@ -209,10 +207,8 @@ function applyPatches() {
         const template = proto.template;
         if (typeof template === 'function') {
             proto.template = function () {
-                if (!patched.has(this)) {
-                    console.warn('TT controls: render without wrapped constructor', !!this.el?.isConnected, this.pa);
-                    patchInstance(this);
-                }
+                // Cobalt can cache the constructor or create the panel before injection.
+                patchInstance(this);
                 return template.apply(this, arguments);
             };
         }
