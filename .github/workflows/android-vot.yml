@@ -1,0 +1,96 @@
+name: Android TV • VoT
+on:
+  push:
+    branches: [android-ci]
+permissions:
+  contents: read
+concurrency:
+  group: android-vot
+  cancel-in-progress: true
+
+jobs:
+  player:
+    if: github.repository == 'Sergeydigl3/TizenTube'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    outputs:
+      revision: ${{ steps.publish.outputs.revision }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Build player
+        working-directory: mods
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          node --check ../dist/userScript.js
+          grep -q enableVoTButton ../dist/userScript.js
+      - name: Publish the player and verify the exact bytes on jsDelivr
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dist/userScript.js v.js
+          git add -f v.js
+          if ! git diff --cached --quiet -- v.js; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build Android player bundle' -- v.js
+            gh auth setup-git
+            git push origin HEAD:android-ci
+          fi
+          rev=$(git rev-parse HEAD)
+          url="https://cdn.jsdelivr.net/gh/$GITHUB_REPOSITORY@${rev:0:11}/v.js"
+          for attempt in {1..10}; do
+            if curl -fsSL --max-time 25 "$url" -o "$RUNNER_TEMP/player.js" && cmp v.js "$RUNNER_TEMP/player.js"; then
+              echo "revision=$rev" >> "$GITHUB_OUTPUT"
+              echo "Player: $url" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 12
+          done
+          exit 1
+
+  apk:
+    needs: player
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Fetch and verify official Cobalt v2.0.3 builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.player.outputs.revision }}
+        run: |
+          mkdir -p input
+          gh release download v2.0.3 -R reisxd/TizenTubeCobalt -D input -p cobalt-arm.apk -p cobalt-arm64.apk
+          python3 android/package.py "$REVISION" input
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+      - name: Align, sign and verify both ABIs
+        env:
+          VOT_ANDROID_KEYSTORE: ${{ secrets.VOT_ANDROID_KEYSTORE }}
+          VOT_ANDROID_PASSWORD: ${{ secrets.VOT_ANDROID_PASSWORD }}
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          export VOT_KEYSTORE="$RUNNER_TEMP/vot.p12"
+          trap 'rm -f "$VOT_KEYSTORE"' EXIT
+          umask 077
+          printf '%s' "$VOT_ANDROID_KEYSTORE" | base64 -d > "$VOT_KEYSTORE"
+          unset VOT_ANDROID_KEYSTORE
+          bash android/sign.sh input output
+          cat output/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: TizenTube-VoT-2.0.3-${{ github.run_number }}
+          path: output/
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 30
