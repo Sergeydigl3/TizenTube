@@ -18,7 +18,18 @@ function applyPatches() {
         return;
     }
 
-    const origMethod = window._yttv[methods[0]];
+    const name = methods.find(key => window._yttv[key].toString().includes('props.data.engagementActions')) || methods[0];
+    const origMethod = window._yttv[name];
+    const patched = new WeakSet();
+    let functions;
+    try {
+        functions = extractAssignedFunctions(origMethod.toString());
+    } catch (error) {
+        console.warn('TizenTube: cannot parse player controls', error);
+        return;
+    }
+    console.warn('TT controls: candidates', methods.length, name, functions.length, typeof origMethod.prototype?.template, configRead('enablePatchingVideoPlayer'));
+
 
     function YtlrPlayerActionsContainer() {
         const args = Array.prototype.slice.call(arguments);
@@ -44,7 +55,13 @@ function applyPatches() {
             inst = this;
         }
 
-        const functions = extractAssignedFunctions(origMethod.toString());
+        return patchInstance(inst);
+    }
+
+    function patchInstance(inst) {
+        if (patched.has(inst)) return inst;
+        patched.add(inst);
+
 
         const pipCommand = {
             "type": "TRANSPORT_CONTROLS_BUTTON_TYPE_PIP",
@@ -98,6 +115,7 @@ function applyPatches() {
 
         const engagementActionButton = functions.find(func => func.rhs.includes('props.data.engagementActions'))?.left.split('.')[1];
 
+        console.warn('TT controls: selectors', settingActionGroup, engagementActionButton);
         if (!engagementActionButton) return inst;
         {
             const origEngagementActionButton = inst[engagementActionButton];
@@ -186,7 +204,18 @@ function applyPatches() {
 
     if (configRead('enablePatchingVideoPlayer')) {
         YtlrPlayerActionsContainer.prototype = origMethod.prototype;
-        window._yttv[methods[0]] = YtlrPlayerActionsContainer;
+        window._yttv[name] = YtlrPlayerActionsContainer;
+        const proto = origMethod.prototype;
+        const template = proto.template;
+        if (typeof template === 'function') {
+            proto.template = function () {
+                if (!patched.has(this)) {
+                    console.warn('TT controls: render without wrapped constructor', !!this.el?.isConnected, this.pa);
+                    patchInstance(this);
+                }
+                return template.apply(this, arguments);
+            };
+        }
     }
 }
 

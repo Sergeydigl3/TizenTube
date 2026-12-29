@@ -31,16 +31,24 @@ export function openVot() {
     const previous = document.activeElement;
     const overlay = document.createElement('div');
     overlay.id = 'tt-vot';
-    overlay.innerHTML = `<style>${styles}</style>
-        <section role="dialog" aria-modal="true" aria-labelledby="tt-vot-title">
-            <small></small>
-            <h2 id="tt-vot-title"></h2>
-            <div role="status"></div>
-            <div class="vot-rows"></div>
-            <footer></footer>
-        </section>`;
+    // Cobalt enforces Trusted Types on YouTube TV. Construct the dialog without HTML strings.
+    const style = document.createElement('style');
+    const pageStyle = document.querySelector('style[nonce]');
+    if (pageStyle) style.nonce = pageStyle.nonce;
+    style.textContent = styles;
+    overlay.appendChild(style);
+    const panel = document.createElement('section');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'true');
+    panel.setAttribute('aria-labelledby', 'tt-vot-title');
+    panel.appendChild(document.createElement('small'));
+    panel.appendChild(document.createElement('h2')).id = 'tt-vot-title';
+    panel.appendChild(document.createElement('div')).setAttribute('role', 'status');
+    const list = panel.appendChild(document.createElement('div'));
+    list.className = 'vot-rows';
+    panel.appendChild(document.createElement('footer'));
+    overlay.appendChild(panel);
     document.body.appendChild(overlay);
-    const list = overlay.querySelector('.vot-rows');
     let screen = 'main';
     let index = 0;
     let rows;
